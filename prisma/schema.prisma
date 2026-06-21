@@ -1,0 +1,233 @@
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+  TECHNICIAN
+}
+
+enum EnquiryStatus {
+  ENQUIRY_RECEIVED
+  CONTACTED
+  QUOTATION_SENT
+  ORDER_CONFIRMED
+  INSTALLATION_SCHEDULED
+  INSTALLATION_COMPLETED
+  WARRANTY_ACTIVATED
+  REJECTED
+}
+
+enum OrderStatus {
+  ENQUIRY_RECEIVED
+  CONTACTED
+  QUOTATION_SENT
+  ORDER_CONFIRMED
+  INSTALLATION_SCHEDULED
+  INSTALLATION_COMPLETED
+  WARRANTY_ACTIVATED
+  REJECTED
+}
+
+enum WarrantyStatus {
+  ACTIVE
+  EXPIRING_SOON
+  EXPIRED
+}
+
+enum ServiceStatus {
+  PENDING
+  SCHEDULED
+  COMPLETED
+  MISSED
+}
+
+enum RequestStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+}
+
+model User {
+  id              String          @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  email           String          @unique
+  phone           String?
+  password        String
+  role            Role            @default(CUSTOMER)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  cartItems       CartItem[]
+  enquiries       Enquiry[]
+  orders          Order[]
+  serviceRequests ServiceRequest[]
+  assignedServices ServiceSchedule[]
+  activityLogs    ActivityLog[]
+  notifications   Notification[]
+}
+
+model Product {
+  id            String         @id @default(auto()) @map("_id") @db.ObjectId
+  name          String
+  description   String
+  price         Float
+  category      String         // RO, UV, UF, Commercial
+  features      String[]
+  specifications Json           // e.g. {"capacity": "12L", "warranty": "24 Months"}
+  warrantyMonths Int           @default(12)
+  images        String[]       // URLs of images
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  orderItems    OrderItem[]
+  warranties    Warranty[]
+}
+
+model CartItem {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String   @db.ObjectId
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+}
+
+model Enquiry {
+  id         String        @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String?       @db.ObjectId
+  user       User?         @relation(fields: [userId], references: [id])
+  name       String
+  phone      String
+  email      String
+  address    String
+  city       String
+  state      String
+  products   Json          // List of product items with prices & qty
+  totalAmount Float
+  status     EnquiryStatus @default(ENQUIRY_RECEIVED)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+}
+
+model Order {
+  id          String        @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String        @db.ObjectId
+  user        User          @relation(fields: [userId], references: [id])
+  enquiryId   String?       @unique @db.ObjectId
+  totalAmount Float
+  status      OrderStatus   @default(ENQUIRY_RECEIVED)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  orderItems  OrderItem[]
+  warranty    Warranty?
+}
+
+model OrderItem {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  orderId   String   @db.ObjectId
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String   @db.ObjectId
+  product   Product  @relation(fields: [productId], references: [id])
+  quantity  Int
+  price     Float
+}
+
+model Warranty {
+  id              String         @id @default(auto()) @map("_id") @db.ObjectId
+  orderId         String         @unique @db.ObjectId
+  order           Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId       String         @db.ObjectId
+  product         Product        @relation(fields: [productId], references: [id])
+  userId          String         @db.ObjectId
+  status          WarrantyStatus @default(ACTIVE)
+  startDate       DateTime       @default(now())
+  endDate         DateTime
+  verificationCode String        @unique // For QR lookup
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  services        ServiceSchedule[]
+}
+
+model ServiceSchedule {
+  id           String        @id @default(auto()) @map("_id") @db.ObjectId
+  warrantyId   String?       @db.ObjectId
+  warranty     Warranty?     @relation(fields: [warrantyId], references: [id], onDelete: Cascade)
+  serviceNo    Int?          // 1st, 2nd, 3rd service (null for Installation)
+  type         String        @default("MAINTENANCE") // INSTALLATION, MAINTENANCE
+  scheduledDate DateTime
+  status       ServiceStatus @default(PENDING)
+  technicianId String?       @db.ObjectId
+  technician   User?         @relation(fields: [technicianId], references: [id])
+  technicianNotes String?
+  updatedAt    DateTime      @updatedAt
+}
+
+model ServiceRequest {
+  id           String        @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String        @db.ObjectId
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problemType  String
+  description  String
+  preferredDate DateTime
+  status       RequestStatus @default(OPEN)
+  technicianNotes String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Notification {
+  id        String              @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String              @db.ObjectId
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      NotificationType
+  category  String?
+  channel   NotificationChannel @default(DATABASE)
+  status    NotificationStatus  @default(SENT)
+  isRead    Boolean             @default(false)
+  readAt    DateTime?
+  metadata  Json?
+  sentAt    DateTime            @default(now())
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+}
+
+enum NotificationType {
+  ENQUIRY
+  QUOTATION
+  ORDER
+  INSTALLATION
+  WARRANTY
+  AMC
+  SYSTEM
+}
+
+enum NotificationChannel {
+  DATABASE
+  WHATSAPP
+  SMS
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model ActivityLog {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String?  @db.ObjectId
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  details   String
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
